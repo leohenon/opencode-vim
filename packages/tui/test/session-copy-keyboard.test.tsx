@@ -39,10 +39,11 @@ const formRequest = () =>
     fields: [{ key: "answer", type: "string", title: "Answer", default: "Form draft marker" }],
   }) satisfies FormWithLocation
 
-async function fixture(form = false) {
+async function fixture(form = false, child = false) {
   // Each fixture is a fresh app; do not restore a prior rerun's in-memory draft.
   takeDraft(session.id)
   const request = formRequest()
+  const current = child ? { ...session, parentID: "ses_parent" } : session
   const setup = await createAppFixture({
     height: 38,
     config: {
@@ -52,12 +53,12 @@ async function fixture(form = false) {
       vim_system_clipboard_register: false,
       tabs: { enabled: false },
       session: { sidebar: "hide", verbosity: "low" },
-      keybinds: form ? {} : { "session.copy_mode": "f6" },
+      keybinds: form || child ? {} : { "session.copy_mode": "f6" },
     },
     args: { sessionID: session.id },
     fetch: (url) => {
-      if (url.pathname === "/api/session") return json({ data: [session], cursor: {} })
-      if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === "/api/session") return json({ data: [current], cursor: {} })
+      if (url.pathname === `/api/session/${session.id}`) return json({ data: current })
       if (url.pathname === `/api/session/${session.id}/message`) return json({ data: history.toReversed(), cursor: {} })
       if (url.pathname === `/api/session/${session.id}/inbox`) return json({ data: [] })
       if (url.pathname === `/api/session/${session.id}/form`)
@@ -73,6 +74,24 @@ async function fixture(form = false) {
   )
   return setup
 }
+
+test("subagent sessions route visual motions to the transcript while the picker owns focus", async () => {
+  await using app = await fixture(false, true)
+  await app.waitForFrame((frame) => /subagents/i.test(frame))
+  app.mockInput.pressKey("x", { ctrl: true })
+  await press(app, "v")
+  await press(app, "g")
+  await press(app, "g")
+  const start = cursor(app)?.y
+  expect(start).toBeDefined()
+  await press(app, "v")
+  await press(app, "j")
+  expect(cursor(app)?.y).toBe(start! + 1)
+  await press(app, "escape")
+  expect(cursor(app)).toBeDefined()
+  await press(app, "q")
+  expect(cursor(app)).toBeUndefined()
+})
 
 // CopyOverlay's block cursor is an absolute 1x1 box with a text child, directly
 // under the transcript row. Inspect the real render tree, not copy controller state.

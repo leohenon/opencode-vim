@@ -1603,11 +1603,16 @@ export function Session(props: {
     bindings: [...globalCommands.map((command) => command.id), "session.copy_mode"],
   }))
 
+  // A child session opens the subagent picker instead of a focused input.
+  const childPicker = () =>
+    !!session()?.parentID && keymap.mode.current() === "composer" && renderer.currentFocusedEditor === null
+  onCleanup(keymap.vim.register(() => "normal", () => vimEnabled() && childPicker()))
+
   Keymap.createLayer(() => ({
     mode: "global",
     enabled: () =>
       vimEnabled() &&
-      ["base", "form", "copy"].includes(keymap.mode.current()) &&
+      (["base", "form", "copy"].includes(keymap.mode.current()) || childPicker()) &&
       (["normal", "visual", "visual-line", "copy"].includes(keymap.vim.current() ?? "") ||
         (disabled() && renderer.currentFocusedEditor === null)),
     commands: [
@@ -1816,7 +1821,9 @@ export function Session(props: {
                 terminals={props.terminals}
                 visibleTerminalID={props.visibleTerminalID}
               />
-              <Show when={disabled()}>
+              {/* The subagent picker replaces the composer too. Keep the
+                  copy-mode keyboard owner mounted behind it, as for forms. */}
+              <Show when={disabled() || (composerVisible() && !!session()?.parentID)}>
                 <SessionPrompt visible={false} copy={cm.prompt} sessionID={route.sessionID} />
               </Show>
               <Switch>

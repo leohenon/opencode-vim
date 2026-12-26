@@ -1,5 +1,13 @@
 import type { KeyEvent } from "@opentui/core"
 import { applyLangmap } from "./vim-langmap"
+import {
+  bracketTextObjectOperation,
+  nextWordStart as wordStart,
+  prevWordStart,
+  quoteTextObjectOperation,
+  wordEnd,
+  wordTextObjectOperation,
+} from "./vim-motions"
 
 export type SingleLineVimKeyEvent = KeyEvent & {
   preventDefault(): void
@@ -18,6 +26,7 @@ export function createSingleLineVimMotions(input: {
   let pending = ""
 
   return {
+    pending: () => !!pending,
     clearPending() {
       pending = ""
     },
@@ -26,17 +35,35 @@ export function createSingleLineVimMotions(input: {
         pending = ""
         return false
       }
-      const mappedEvent = singleLineVimLangmappedEvent(event, input.langmap)
+      const mappedEvent = /^[cd][ftFT]$/.test(pending) ? event : singleLineVimLangmappedEvent(event, input.langmap)
       const key = singleLineVimKeyName(mappedEvent)
-      if (key === "d") {
-        if (pending === "d") {
-          pending = ""
-          input.setText("")
-          input.setCursor(0)
+      if (pending.length === 1 && (key === "s" || key === "S")) pending = ""
+      if (pending) {
+        const operator = pending
+        pending = ""
+        if (operator.length === 1 && /^[iaftFT]$/.test(key)) {
+          pending = operator + key
           mappedEvent.preventDefault()
           return true
         }
-        pending = "d"
+        if (key !== "escape" && !isSingleLineVimPrintableKey(key)) return false
+        const text = input.text()
+        const span = operatorSpan(text, input.cursor(), operator, key === "space" ? " " : key)
+        if (span && (span.end > span.start || (operator === "c" && key === "c") || operator === "ci")) {
+          const next = text.slice(0, span.start) + text.slice(span.end)
+          input.setText(next)
+          const change = operator[0] === "c"
+          input.setCursor(change ? span.start : Math.min(span.start, normalCursorEnd(next)))
+          if (change) {
+            input.enterInsert()
+            input.focus()
+          }
+        }
+        mappedEvent.preventDefault()
+        return true
+      }
+      if (key === "d" || key === "c") {
+        pending = key
         mappedEvent.preventDefault()
         return true
       }
@@ -113,6 +140,37 @@ export function createSingleLineVimMotions(input: {
       }
       return false
     },
+  }
+}
+
+function operatorSpan(text: string, cursor: number, prefix: string, key: string) {
+  const op = prefix[0] === "c" ? "c" : "d"
+  const motion = prefix[1]
+  if (motion === "i" || motion === "a") {
+    const pos = { plainText: text, cursorOffset: cursor }
+    const around = motion === "a"
+    if (key === "w" || key === "W") return wordTextObjectOperation(pos, around, key === "W").span
+    if ("'\"`".includes(key)) return quoteTextObjectOperation(pos, around, key).span
+    return bracketTextObjectOperation(pos, around, key, op).span
+  }
+  if (motion) {
+    if (key.length !== 1) return
+    const forward = motion === "f" || motion === "t"
+    const found = forward ? text.indexOf(key, cursor + 1) : text.slice(0, cursor).lastIndexOf(key)
+    if (found < 0) return
+    return forward
+      ? { start: cursor, end: found + Number(motion === "f") }
+      : { start: found + Number(motion === "T"), end: cursor }
+  }
+  if (key === op) return { start: 0, end: text.length }
+  if (key === "0") return { start: 0, end: cursor }
+  if (key === "$") return { start: cursor, end: text.length }
+  if (key === "b" || key === "B") return { start: prevWordStart(text, cursor, key === "B"), end: cursor }
+  if (key === "e" || key === "E") return { start: cursor, end: wordEnd(text, cursor, key === "E") + 1 }
+  if (key === "w" || key === "W") {
+    const end = wordStart(text, cursor, key === "W")
+    if (op === "c" && /\S/.test(text.charAt(cursor))) return { start: cursor, end: text.slice(0, end).trimEnd().length }
+    return { start: cursor, end }
   }
 }
 

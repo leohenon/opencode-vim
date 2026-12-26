@@ -69,6 +69,51 @@ function createControls(input?: {
 }
 
 describe("modal input controls", () => {
+  test.each(["c0", "cb", "cTa"])("%s leaves normal mode intact when the range is empty", (keys) => {
+    const state = createControls({ text: "abc", cursor: keys === "cTa" ? 1 : 0 })
+    for (const name of keys) state.controls.handleKey(key(name))
+    expect(state.mode()).toBe("normal")
+    expect(state.text()).toBe("abc")
+  })
+
+  test("changing an empty bracket object still starts insertion", () => {
+    const state = createControls({ text: "()" })
+    for (const name of "ci(") state.controls.handleKey(key(name))
+    expect(state.mode()).toBe("insert")
+    expect(state.cursor()).toBe(1)
+  })
+
+  test("langmap applies to the operator and motion but not the literal target", () => {
+    const state = createControls({ text: "aжblZ", langmap: { д: "d", ф: "f", ж: "l" } })
+    for (const name of "дфж") state.controls.handleKey(key(name))
+    expect(state.text()).toBe("blZ")
+  })
+
+  test.each([
+    ["diw", "one  three", "normal"],
+    ["ciw", "one  three", "insert"],
+    ["daw", "one three", "normal"],
+    ["dw", "one tthree", "normal"],
+    ["cw", "one t three", "insert"],
+    ["db", "one wo three", "normal"],
+    ["d$", "one t", "normal"],
+    ["c0", "wo three", "insert"],
+    ["cth", "one three", "insert"],
+  ] as const)("%s operates on the modal text without moving the list", (keys, text, mode) => {
+    const state = createControls({ text: "one two three", cursor: 5 })
+    for (const name of keys) state.controls.handleKey(key(name))
+    expect(state.text()).toBe(text)
+    expect(state.mode()).toBe(mode)
+    expect(state.moves).toEqual([])
+  })
+
+  test("escape cancels a pending operator before dismissing a dialog", () => {
+    const state = createControls({ text: "abc" })
+    state.controls.handleKey(key("c"))
+    expect(state.controls.handleKey(key("escape"))).toBe(true)
+    expect(state.controls.handleKey(key("escape"))).toBe(false)
+  })
+
   test("uses escape to enter normal mode and j/k to move selection", () => {
     const state = createControls({ mode: "insert" })
 

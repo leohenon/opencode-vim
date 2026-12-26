@@ -78,6 +78,12 @@ export function DialogPrompt(props: DialogPromptProps) {
     vimEscapeSequence: () => config.vim_escape_sequence,
   })
   onCleanup(() => modalInput.clearPending())
+  onCleanup(
+    keymap.intercept("key", ({ event, consume }) => {
+      if (event.name !== "escape" || !modalInput.operatorPending() || !textarea?.focused) return
+      if (modalInput.handleKey(event)) consume()
+    }),
+  )
   const cursorStyle = createMemo(() =>
     modalInputEnabled() ? vimCursorStyle(inputMode(), vimCursor()) : configuredCursorStyle(),
   )

@@ -123,6 +123,7 @@ Searchable dialogs, prompt dialogs, and custom question answer inputs use modal 
 | ------------------ | ----------------------------------------------------------------------- |
 | Input mode         | `Escape` enters normal mode; `i`, `a`, `/`, `I`, `A` return to insert   |
 | Input editing      | `h`, `l`, `w`, `b`, `e`, `0`, `$` move within the input; `dd` clears it |
+| Input operators    | `d` or `c` with word, line-boundary, find/till motions or word, quote and bracket objects (e.g. `dw`, `ciw`, `ct:`, `di(`). `Esc` cancels a pending operator. |
 | Searchable dialogs | `j`, `k`, `gg`, `G` move through dialog items                           |
 | Question dialogs   | `j`, `k` move through answers; `h`, `l` move between questions          |
 

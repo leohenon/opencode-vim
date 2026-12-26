@@ -8627,7 +8627,9 @@ describe("copy layout anchors", () => {
             scrollTo() {},
           }) as unknown as ScrollBoxRenderable,
         targets: () =>
-          children.map((child) => ({ key: child.id, id: child.id, role: "assistant", kind: "text", col: 0 })),
+          children.map((child) => ({
+            key: child.id, id: child.id, messageID: child.id, role: "assistant", kind: "text", col: 0,
+          })),
         session: () => "layout",
         toBottom() {},
         write: async () => {},
@@ -8636,11 +8638,15 @@ describe("copy layout anchors", () => {
         copy.prompt.enter()
         copy.prompt.jump("bottom")
         expect(copy.prompt.yankLine()?.text).toBe("TARGET")
+        copy.prompt.visual("line")
         first.plainText = "alpha\nINSERTED"
         first.height = 2
         first.lineInfo = { lineSources: [0, 1], lineStartCols: [0, 0], lineWidthCols: [5, 8] }
         children[0]!.height = 2
         children[1]!.y = 2
+        const selection = copy.prompt.selection()
+        expect(selection?.text).toBe("TARGET")
+        expect(selection?.references.map((ref) => ref.messageID)).toEqual(["target"])
         expect(copy.prompt.yankLine()?.text).toBe("TARGET")
         copy.refresh()
         expect(copy.row()?.id).toBe("target")

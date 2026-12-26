@@ -1445,18 +1445,21 @@ export function createCopyMode(input: {
       .join("")
   }
 
-  function selectionText(): string {
+  function selectionState() {
     // A resize can reflow the selection before the next post-render refresh.
     refresh()
-    const s = state()
+    return state()
+  }
+
+  function selectionText(s = selectionState()): string {
     if (!s.visual || !s.anchor) return ""
     return rangeText(s.anchor, { idx: s.idx, col: s.visual === "block" ? blockHeadCol(s) : s.col }, s.visual)
   }
 
   function selection(): CopySelection | undefined {
-    const s = state()
+    const s = selectionState()
     if (!s.active || !s.visual || !s.anchor) return
-    const text = selectionText()
+    const text = selectionText(s)
     if (!text.trim()) return
     const { start, end } = orderEndpoints(s.anchor, { idx: s.idx, col: s.col })
     const cache = new Map(

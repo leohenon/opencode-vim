@@ -12,6 +12,7 @@ export type CopyModeAdapter = {
   exitPreserveScroll: () => void
   focusInput: () => void
   visual: (mode: CopyVisualMode) => void
+  select: (motion: string, count: number, yank?: boolean) => boolean
   selection: () => CopySelection | undefined
   yank: () => VimRegister
   yankLine: () => VimRegister

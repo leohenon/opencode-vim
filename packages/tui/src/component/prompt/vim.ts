@@ -235,6 +235,8 @@ export function usePromptVim(opts: {
     copy: (action) => opts.copy?.()?.move(action),
     copyHalfPage: (direction) => opts.copy?.()?.halfPage(direction),
     copyVisual: (mode) => opts.copy?.()?.visual(mode),
+    copySelect: (motion, count, yank) => opts.copy?.()?.select(motion, count, yank) ?? false,
+    copyStay: () => !!config.vim_copy_stay,
     copyExitVisual: () => opts.copy?.()?.exitVisual(),
     copyExit: exitCopyMode,
     copyExitPreserveScroll() {

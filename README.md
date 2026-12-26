@@ -95,6 +95,11 @@ Text selection from the chat session view.
 | `h`, `j`, `k`, `l`, arrow keys | Navigate                                                                                      |
 | `v`, `V`, `Ctrl+V`             | Start character-wise, line-wise, or block selection                                           |
 | `y`, `yy`                      | Yank to the vim register                                                                      |
+| `yw`, `y2e`, `2yy`, `yt:`, `yf:` | Yank by motion, count, or character                                                        |
+| `yiw`, `yaW`, `yi(`, `ya"`, `yi` + backtick | Yank a word, delimited text, or inline code with visible delimiters                |
+| `yip`, `yim`, `yic`, `yit`     | Yank a paragraph, message, code block or rendered table cell (`yat` for a TSV row)            |
+| `]m`, `]u`, `]t`, `]c`         | Jump to the next message, user turn, tool or code block. Use `[` to go backwards.             |
+| `gn`, `gN`, `gv`               | Select the current or next match, current or previous match, or last visual selection         |
 | `Enter`                        | Copy to the system clipboard, toggle expandable tool output, or open a selected subagent task |
 | `Y`                            | Yank to the vim register and scroll to the bottom                                             |
 | `Shift+Enter`                  | Copy to the system clipboard and scroll to the bottom                                         |
@@ -109,6 +114,10 @@ Text selection from the chat session view.
 | `n`, `N`                       | Repeat search in the same or opposite direction                                               |
 
 When in search mode, `Enter` submits the search, and `Escape` clears search highlights before exiting copy mode.
+
+Use `v` instead of `y` to select an object before copying it, e.g. `vi(`.
+Set `vim_copy_stay` to `true` in `cli.json` to stay in copy mode after `y` or `yy`.
+`Y` still returns to the bottom of the conversation.
 
 > Search uses smartcase, lowercase queries are case-insensitive, and queries containing uppercase letters are case-sensitive.
 

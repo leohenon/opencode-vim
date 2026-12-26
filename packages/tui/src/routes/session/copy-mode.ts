@@ -2,6 +2,7 @@ import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor
 import type { CopySelection } from "@opencode/plugin/tui/context"
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { copyHeaders, copyIdentities } from "./copy-geometry"
+import { copySpan } from "./copy-motion"
 import {
   copyMatchingBracket,
   copyNextParagraph,
@@ -98,6 +99,7 @@ type RenderableEntry = {
 }
 type CopyLineResult = { text: string; col: number; copyable?: boolean }
 type TableCopy = {
+  cell: (localY: number, col: number) => { start: number; width: number } | undefined
   line: (localY: number) => CopyLineResult | undefined
   display: (localY: number) => CopyLineResult | undefined
 }
@@ -149,6 +151,7 @@ export function createCopyMode(input: {
   }
   function setState(update: CopyState | ((current: CopyState) => CopyState)) {
     const value = typeof update === "function" ? update(state()) : update
+    if (!value.visual && stored().value.visual) previousSelection = { session: input.session(), ...stored() }
     const list = rows()
     setStored({
       value,
@@ -337,6 +340,18 @@ export function createCopyMode(input: {
     if (!Array.isArray(layout.rowOffsets) || !Array.isArray(layout.rowHeights) || !Array.isArray(layout.columnOffsets))
       return undefined
     return {
+      cell(localY, col) {
+        const row = tableRowIndex(layout, rows, localY)
+        if (row < 0) return
+        const y = tableCellY(node, layout, row, localY)
+        if (y === undefined) return
+        const index = layout.columnOffsets.findLastIndex((offset: number) => offset < col)
+        const cell = rows[row]?.[index]
+        if (!cell) return
+        const start = layout.columnOffsets[index] + 1 + Math.max(0, Math.floor(node._cellPaddingX ?? 0))
+        const width = cellWidth(cellLine(cell.textBufferView, y))
+        if (col >= start && col < start + width) return { start, width }
+      },
       line(localY) {
         const rowIdx = tableRowIndex(layout, rows, localY)
         if (rowIdx < 0) return { text: "", col: 0, copyable: false }
@@ -1353,6 +1368,137 @@ export function createCopyMode(input: {
 
   // --- visual ---
 
+  let previousSelection: (ReturnType<typeof stored> & { session: string }) | undefined
+
+  function select(motion: string, count: number, yank = false): boolean {
+    const s = state()
+    const list = rows()
+    const current = list[s.idx]
+    if (!s.active || !current) return false
+    const cache = childCache()
+    const text = (idx: number) => motionText(list[idx]!, cache)
+    const min = (idx: number) => motionMin(list[idx], cache)
+    const samePart = (idx: number) => list[idx]?.id === current.id && list[idx]?.part === current.part
+    function apply(start: Endpoint, end: Endpoint, visual: CopyVisualMode = "char") {
+      if (!rangeText(start, end, visual)) return false
+      const head = yank ? start : end
+      sync(head.idx)
+      setState({ ...s, ...head, visual, anchor: yank ? end : start, stick: head.col - min(head.idx) })
+      return true
+    }
+    function lines(first: number, last: number) {
+      if (first > last || !list[first] || !list[last]) return false
+      return apply({ idx: first, col: min(first) }, { idx: last, col: rowEndCol(list[last]!, cache) }, "line")
+    }
+    if (motion === "gv") {
+      const prev = previousSelection
+      if (!prev?.anchor || !prev.cursor || !prev.value.visual || prev.session !== input.session()) return false
+      if (!cache.has(prev.anchor.id) || !cache.has(prev.cursor.id)) return false
+      return apply(
+        resolvePoint(prev.anchor, prev.value.anchor!, list, prev.value.visual === "block"),
+        resolvePoint(prev.cursor, prev.value, list),
+        prev.value.visual,
+      )
+    }
+    if (motion === "gn" || motion === "gN") {
+      const query = lastSearch()?.query
+      if (!query) return false
+      const matches = currentSearchMatches(query)
+      const direction = motion === "gn" ? "forward" : "backward"
+      let match =
+        matches.find((m) => m.idx === s.idx && m.col <= s.col && s.col < m.col + m.width) ??
+        pickSearchMatch(matches, direction, s)
+      for (let i = 1; match && i < count; i++) match = pickSearchMatch(matches, direction, match)
+      return !!match && apply({ idx: match.idx, col: match.col }, { idx: match.idx, col: match.col + match.width - 1 })
+    }
+    if (motion === "y" || motion === "j")
+      return lines(s.idx, Math.min(list.length - 1, s.idx + count - Number(motion === "y")))
+    if (motion === "k") return lines(Math.max(0, s.idx - count), s.idx)
+    if (motion === "gg") return lines(0, s.idx)
+    if (motion === "G") return lines(s.idx, list.length - 1)
+    if (motion === "it" || motion === "at") {
+      const entry = matchingEntry(findRenderables(cache.get(current.id)), current)
+      if (!entry?.table) return false
+      if (motion === "at") return lines(s.idx, s.idx)
+      const cell = entry.table.cell(current.line - entry.y, s.col - min(s.idx))
+      if (!cell) return false
+      const col = min(s.idx) + cell.start
+      return apply({ idx: s.idx, col }, { idx: s.idx, col: col + cell.width - 1 })
+    }
+
+    // Markdown renders fenced code in a separate CodeRenderable. Plain
+    // transcript surfaces can instead include the literal fence lines.
+    function codeNode(idx: number) {
+      const row = list[idx]!
+      const child = cache.get(row.id)
+      const node = child && matchingEntry(findRenderables(child), row)?.node
+      return node && "filetype" in node && node.filetype !== "markdown" ? node : undefined
+    }
+    const fence = (idx: number) => /^\s*(?:```|~~~)/.test(text(idx))
+    if (/^[\[\]][mutc]$/.test(motion)) {
+      const step = motion[0] === "]" ? 1 : -1
+      for (let idx = s.idx + step; list[idx]; idx += step) {
+        const row = list[idx]!
+        const prior = list[idx - 1]
+        const matches =
+          motion[1] === "c"
+            ? codeNode(idx)
+              ? !prior || codeNode(idx) !== codeNode(idx - 1)
+              : fence(idx)
+            : motion[1] === "t"
+              ? row.kind === "tool" && row.header
+              : (motion[1] === "m" || row.role === "user") &&
+                (row.messageID ?? row.id) !== (prior?.messageID ?? prior?.id)
+        if (!matches || --count) continue
+        sync(idx)
+        setCol(min(idx))
+        return true
+      }
+      return false
+    }
+    let first = s.idx
+    let last = s.idx
+    if (/^[ia][pmc]$/.test(motion)) {
+      if (motion[1] === "c" && !codeNode(s.idx)) {
+        while (samePart(first) && !fence(first)) first--
+        if (!samePart(first)) return false
+        last = first + 1
+        while (samePart(last) && !fence(last)) last++
+        if (!samePart(last)) return false
+        return motion === "ic" ? lines(first + 1, last - 1) : lines(first, last)
+      }
+      const belongs = (idx: number) => {
+        if (motion[1] === "m")
+          return !!list[idx] && (list[idx]!.messageID ?? list[idx]!.id) === (current.messageID ?? current.id)
+        return samePart(idx) && (motion[1] === "p" ? !!text(idx).trim() : codeNode(idx) === codeNode(s.idx))
+      }
+      if (!belongs(s.idx)) return false
+      while (belongs(first - 1)) first--
+      while (belongs(last + 1)) last++
+      if (motion[0] === "a") while (samePart(last + 1) && !text(last + 1).trim()) last++
+      return lines(first, last)
+    }
+
+    const multiline = /^[ia][()[\]{}<>bB]$/.test(motion)
+    while (samePart(first - 1) && (multiline || isWrappedContinuation(list[first]!, cache))) first--
+    while (samePart(last + 1) && (multiline || isWrappedContinuation(list[last + 1]!, cache))) last++
+    let logical = ""
+    const starts: { idx: number; offset: number }[] = []
+    for (let idx = first; idx <= last; idx++) {
+      if (idx > first && !isWrappedContinuation(list[idx]!, cache)) logical += "\n"
+      starts.push({ idx, offset: logical.length })
+      logical += text(idx)
+    }
+    const cursor = starts[s.idx - first]!.offset + cellToOffset(text(s.idx), s.col - min(s.idx))
+    const span = copySpan(logical, cursor, motion, count)
+    if (!span || span.start >= span.end) return false
+    function endpoint(offset: number) {
+      const line = starts.findLast((item) => item.offset <= offset)!
+      return { idx: line.idx, col: min(line.idx) + offsetToCell(text(line.idx), offset - line.offset) }
+    }
+    return apply(endpoint(span.start), endpoint(span.end - 1))
+  }
+
   function visual(mode: CopyVisualMode) {
     cancelCompensation()
     const s = state()
@@ -1834,6 +1980,7 @@ export function createCopyMode(input: {
       exitPreserveScroll,
       focusInput,
       visual,
+      select,
       yank,
       selection,
       yankLine,

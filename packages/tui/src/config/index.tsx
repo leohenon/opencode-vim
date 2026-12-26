@@ -295,6 +295,9 @@ export const Info = Schema.Struct({
     description: "Return the prompt to Vim insert mode after submitting",
   }),
   vim_initial_mode: Schema.optional(VimInitialMode),
+  vim_copy_stay: Schema.optional(Schema.Boolean).annotate({
+    description: "Stay in transcript copy mode after yanking with y or yy.",
+  }),
   vim_system_clipboard_register: Schema.optional(Schema.Boolean).annotate({
     description: "Use the system clipboard instead of Vim's internal register for yank and paste",
   }),

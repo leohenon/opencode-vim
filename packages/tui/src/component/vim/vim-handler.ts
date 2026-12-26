@@ -158,6 +158,8 @@ export function createVimHandler(input: {
   // Do not remove — keeping the files identical makes porting changes trivial.
   copy?: (action: VimCopyMove) => void
   copyVisual?: (mode: "char" | "line" | "block") => void
+  copySelect?: (motion: string, count: number, yank?: boolean) => boolean
+  copyStay?: () => boolean
   copyExitVisual?: () => void
   copyExit?: (scrollToBottom?: boolean) => void
   copyExitPreserveScroll?: () => void
@@ -1805,6 +1807,54 @@ export function createVimHandler(input: {
     input.setCopyCol?.(offset)
   }
 
+  function finishCopyYank() {
+    input.copyYank?.()
+    if (input.copyStay?.()) return input.copyExitVisual?.()
+    input.copyExitPreserveScroll?.()
+    input.state.setMode("normal")
+  }
+
+  // Resolve complete copy-only commands before their final key can trigger
+  // a standalone action (notably i to focus the prompt or n to search).
+  let yankCount = 1
+  function copyCommand(event: VimEvent) {
+    const state = input.state
+    const pending = state.pending()
+    const key = value(event)
+    const visual = input.copyIsVisual?.()
+    if (hasModifier(event)) return false
+    if (pending === "g" && ["v", "n", "N"].includes(key)) {
+      const count = takeCount()
+      state.clearPending()
+      input.copySelect?.("g" + key, count)
+      return true
+    }
+    if (!pending && (key === "[" || key === "]" || (visual && (key === "i" || key === "a")))) {
+      state.setPending("y", key)
+      return true
+    }
+    if (pending !== "y") return false
+    const prefix = state.pendingDisplay()
+    if (prefix === "y") {
+      if (isCountDigit(event, key) || (key === "0" && state.count())) {
+        state.appendCountDigit(key)
+        return true
+      }
+      if (["i", "a", "f", "F", "t", "T", "g"].includes(key)) {
+        state.setPending("y", prefix + key)
+        return true
+      }
+      if (key === "%" || (key === "y" && !state.count() && yankCount === 1)) return false
+    }
+    const yank = prefix.startsWith("y")
+    const count = Math.min(9999, (yank ? yankCount : 1) * takeCount())
+    state.clearPending()
+    if (key.length !== 1) return true
+    const motion = (yank ? prefix.slice(1) : prefix) + key
+    if (input.copySelect?.(motion, count, yank) && yank) finishCopyYank()
+    return true
+  }
+
   function copy(event: VimEvent, key: string): boolean {
     if (input.copySearchActive?.()) {
       if (key === "return") {
@@ -1837,6 +1887,11 @@ export function createVimHandler(input: {
       return true
     }
 
+    if (copyCommand(event)) {
+      event.preventDefault()
+      return true
+    }
+
     if (input.state.pending() === "" && isShifted(event, "y") && !hasModifier(event)) {
       if (input.copyIsVisual?.()) {
         input.copyYank?.()
@@ -1856,15 +1911,17 @@ export function createVimHandler(input: {
 
     if (key === "y" && !event.shift && !hasModifier(event)) {
       if (input.copyIsVisual?.()) {
-        input.copyYank?.()
-        input.copyExitPreserveScroll?.()
-        input.state.setMode("normal")
+        finishCopyYank()
         event.preventDefault()
         return true
       }
       if (input.state.pending() === "y") {
         input.state.clearPending()
         input.copyYankLine?.()
+        if (input.copyStay?.()) {
+          event.preventDefault()
+          return true
+        }
         setTimeout(() => {
           input.copyExitPreserveScroll?.()
           input.state.setMode("normal")
@@ -1872,7 +1929,8 @@ export function createVimHandler(input: {
         event.preventDefault()
         return true
       }
-      input.state.setPending("y")
+      yankCount = takeCount()
+      input.state.setPending("y", "y")
       event.preventDefault()
       return true
     }
@@ -2136,7 +2194,7 @@ export function createVimHandler(input: {
     if (key === "%") {
       if (pending === "y") {
         input.state.clearPending()
-        if (input.copyYankMatchingBracket?.()) {
+        if (input.copyYankMatchingBracket?.() && !input.copyStay?.()) {
           setTimeout(() => {
             input.copyExitPreserveScroll?.()
             input.state.setMode("normal")

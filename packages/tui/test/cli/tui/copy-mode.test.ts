@@ -103,6 +103,37 @@ test.each([
   })
 })
 
+test("visual motions reuse layout until the transcript changes", () => {
+  const view = fixture({ text: "alpha\nbeta" })
+  const next = fixture({ text: "alpha\nbeta\ngamma" })
+  createRoot((dispose) => {
+    let reads = 0
+    const copy = createCopyMode({
+      scroll: () => view.scroll,
+      targets: () => {
+        reads++
+        return [view.target]
+      },
+      session: () => "session",
+      toBottom() {},
+      write: async () => {},
+    })
+    copy.prompt.enter()
+    copy.refresh()
+    copy.prompt.jump("top")
+    copy.prompt.visual("line")
+    const before = reads
+    copy.prompt.move("down")
+    expect(copy.prompt.selection()?.text).toBe("alpha\nbeta")
+    expect(reads).toBe(before)
+    view.scroll = next.scroll
+    copy.refresh()
+    copy.prompt.move("down")
+    expect(copy.prompt.selection()?.text).toBe("alpha\nbeta\ngamma")
+    dispose()
+  })
+})
+
 test("blank visual selections have no snapshot", () => {
   const view = fixture({ text: "   " })
   createRoot((dispose) => {

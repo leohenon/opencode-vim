@@ -179,7 +179,15 @@ export function createCopyMode(input: {
 
   // --- row building ---
 
-  function rows(): CopyRow[] {
+  // Enter samples two layouts before the cursor becomes active. Only retain
+  // the mounted layout, and drop it as soon as we leave copy mode.
+  const active = createMemo(() => stored().value.active)
+  const mountedRows = createMemo(() => (active() ? buildRows() : undefined))
+  function rows() {
+    return mountedRows() ?? buildRows()
+  }
+
+  function buildRows(): CopyRow[] {
     layoutVersion()
     const scroll = input.scroll()
     if (!scroll) return []
@@ -1438,6 +1446,8 @@ export function createCopyMode(input: {
   }
 
   function selectionText(): string {
+    // A resize can reflow the selection before the next post-render refresh.
+    refresh()
     const s = state()
     if (!s.visual || !s.anchor) return ""
     return rangeText(s.anchor, { idx: s.idx, col: s.visual === "block" ? blockHeadCol(s) : s.col }, s.visual)
@@ -1477,6 +1487,7 @@ export function createCopyMode(input: {
   }
 
   function yankLine() {
+    refresh()
     const list = rows()
     const s = state()
     const row = list[s.idx]
@@ -1496,6 +1507,7 @@ export function createCopyMode(input: {
   }
 
   function yankMatchingBracket() {
+    refresh()
     const s = state()
     if (!s.active) return null
     const list = rows()
@@ -1645,8 +1657,8 @@ export function createCopyMode(input: {
 
   createEffect(() => {
     const s = state()
-    const list = rows()
     if (!s.active) return
+    const list = rows()
     if (!list.length) {
       exit()
       return

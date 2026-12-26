@@ -83,6 +83,12 @@ Numeric count prefixes are supported for motions and common operators.
 > `<leader>y` copies the prompt selection when present; configure it with `keybinds["prompt.copy_selection"]`.
 > For clipboard sync, see [System clipboard register](#system-clipboard-register).
 
+Prefix a yank or put with `"a` through `"z` to use a named register in the
+current composer. For example, `"ayiw` saves a word and `"ap` puts it back.
+Use an uppercase name to append. Copy mode shares these registers with the
+prompt: select text, press `"by`, then `"bp` to put it in the prompt.
+Named registers are separate from the system clipboard and reset on remount.
+
 ### Copy mode
 
 Text selection from the chat session view.

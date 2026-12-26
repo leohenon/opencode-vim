@@ -278,11 +278,17 @@ export function createVimHandler(input: {
   }
 
   function register() {
+    if (input.state.selectedRegister()) {
+      const value = input.state.namedRegister()
+      input.state.selectRegister("")
+      return value
+    }
     if (input.register) return input.register()
     return input.state.register()
   }
 
   function setRegister(next: VimRegister, notify = false) {
+    if (input.state.writeNamed(next)) return
     if (input.setRegister) {
       input.setRegister(next, notify)
       return
@@ -2284,6 +2290,31 @@ export function createVimHandler(input: {
     return false
   }
 
+  let awaitingRegister = false
+
+  function withRegister(event: VimEvent, key: string, handle: () => boolean) {
+    const state = input.state
+    if (state.isCopy() && input.copySearchActive?.()) return handle()
+    if (awaitingRegister) {
+      awaitingRegister = false
+      if (!hasModifier(event) && /^[a-zA-Z]$/.test(key)) {
+        state.selectRegister(event.shift ? key.toUpperCase() : key)
+      }
+      event.preventDefault()
+      return true
+    }
+    if (!state.pending() && key === '"' && !hasModifier(event)) {
+      state.selectRegister("")
+      awaitingRegister = true
+      event.preventDefault()
+      return true
+    }
+    if (key === "escape") state.selectRegister("")
+    const result = handle()
+    if (!state.pending() && !state.count()) state.selectRegister("")
+    return result
+  }
+
   return {
     beginInsertEdit: repeat.begin,
     finishInsertEdit,
@@ -2325,7 +2356,8 @@ export function createVimHandler(input: {
       if (input.state.isCopy()) {
         clearEscapePending()
         const mapped = input.copySearchActive?.() ? event : langmapped(event)
-        return copy(mapped, normalizedKeyName(mapped))
+        const key = normalizedKeyName(mapped)
+        return withRegister(mapped, key, () => copy(mapped, key))
       }
 
       if (input.state.isInsert()) {
@@ -2382,7 +2414,7 @@ export function createVimHandler(input: {
 
       const mapped = langmapped(event)
       const key = normalizedKeyName(mapped)
-      const result = dispatch(mapped, key)
+      const result = withRegister(mapped, key, () => dispatch(mapped, key))
 
       if (result && input.state.count() && !input.state.pending() && !isCountInput(mapped, key))
         input.state.clearCount()

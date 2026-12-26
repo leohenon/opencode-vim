@@ -22,6 +22,21 @@ export function createVimState(input: { enabled: Accessor<boolean>; initial?: Ac
   const [count, setCountValue] = createSignal("")
   const [lastFind, setLastFind] = createSignal<VimFind>(null)
   const [register, setRegister] = createSignal<VimRegister>(null)
+  const named = new Map<string, NonNullable<VimRegister>>()
+  let selected = ""
+
+  function writeNamed(value: VimRegister) {
+    if (!selected) return false
+    const key = selected.toLowerCase()
+    const previous = named.get(key)
+    if (!value) named.delete(key)
+    else if (previous && selected !== key) {
+      const newline = previous.linewise && !previous.text.endsWith("\n") ? "\n" : ""
+      named.set(key, { text: previous.text + newline + value.text, linewise: previous.linewise || value.linewise })
+    } else named.set(key, value)
+    selected = ""
+    return true
+  }
   const [anchor, setAnchor] = createSignal<number | null>(null)
   const [replace, setReplace] = createSignal<number | null>(null)
   const [typed, setTyped] = createSignal(false)
@@ -118,7 +133,15 @@ export function createVimState(input: { enabled: Accessor<boolean>; initial?: Ac
     lastFind,
     setLastFind,
     register,
-    setRegister,
+    setRegister(value: VimRegister) {
+      if (!writeNamed(value)) setRegister(value)
+    },
+    writeNamed,
+    selectRegister(name: string) {
+      selected = name
+    },
+    selectedRegister: () => selected,
+    namedRegister: () => named.get(selected.toLowerCase()) ?? null,
     anchor,
     setAnchor,
     replace,

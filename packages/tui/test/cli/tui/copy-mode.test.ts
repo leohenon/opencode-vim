@@ -2,6 +2,183 @@ import { expect, test } from "bun:test"
 import type { ScrollBoxRenderable } from "@opentui/core"
 import { createRoot, createSignal } from "solid-js"
 import { createCopyMode, type CopyTarget } from "../../../src/routes/session/copy-mode"
+import { createVimHandler } from "../../../src/component/vim/vim-handler"
+import { createVimState } from "../../../src/component/vim/vim-state"
+
+function keyboard(prompt: ReturnType<typeof createCopyMode>["prompt"], stay = true) {
+  const state = createVimState({ enabled: () => true, initial: () => "copy" })
+  const writes: string[] = []
+  const handler = createVimHandler({
+    state,
+    enabled: () => true,
+    textarea: () => {
+      throw new Error("unexpected prompt edit")
+    },
+    submit() {},
+    scroll() {},
+    jump() {},
+    copySelect: prompt.select,
+    copyStay: () => stay,
+    copyVisual: prompt.visual,
+    copyExitVisual: prompt.exitVisual,
+    copyIsVisual: prompt.isVisual,
+    copyYank: () => writes.push(prompt.yank()!.text),
+    copyExitPreserveScroll: prompt.exitPreserveScroll,
+    copyExit: prompt.exit,
+  })
+  return {
+    writes,
+    keys(text: string) {
+      for (const key of text) handler.handleKey({ name: key === "\x1b" ? "escape" : key, preventDefault() {} })
+    },
+  }
+}
+
+function transcript(text: string) {
+  const view = fixture({ text })
+  const { prompt } = createCopyMode({
+    scroll: () => view.scroll,
+    targets: () => [view.target],
+    session: () => "session",
+    toBottom() {},
+    write: async () => {},
+  })
+  prompt.enter()
+  prompt.jump("top")
+  return prompt
+}
+
+test.each([
+  ["yi(", "copy", 5],
+  ["ya(", "(copy)", 4],
+  ["yt:", "perf(copy)", 0],
+  ["yf:", "perf(copy):", 0],
+  ["yiw", "perf", 0],
+  ["y2w", "perf(", 0],
+  ["2y2w", "perf(copy): ", 0],
+  ["ye", "perf", 0],
+  ["y$", "perf(copy): foo bar", 0],
+  ["y2y", "perf(copy): foo bar\nnext", 0],
+] as const)("copy %s writes the exact range and stays in the transcript", (keys, text, start) => {
+  createRoot((dispose) => {
+    const prompt = transcript("perf(copy): foo bar\nnext")
+    const kb = keyboard(prompt)
+    kb.keys(keys)
+    expect(kb.writes).toEqual([text])
+    expect(prompt.active()).toBe(true)
+    expect(prompt.isVisual()).toBe(false)
+    expect(prompt.col()).toBe(start)
+    dispose()
+  })
+})
+
+test("table objects use display cells after wide text and exit on yank by default", () => {
+  createRoot((dispose) => {
+    const { prompt } = tableFixture([["界", "perf(copy):"]])
+    prompt.move("down")
+    prompt.setCol(16)
+    const kb = keyboard(prompt, false)
+    kb.keys("yi(")
+    expect(kb.writes).toEqual(["copy"])
+    expect(prompt.active()).toBe(false)
+    dispose()
+  })
+})
+
+test("table object selects just the active cell or its TSV row", () => {
+  createRoot((dispose) => {
+    const { prompt } = tableFixture([["界", "one two"]])
+    prompt.move("down")
+    prompt.setCol(17)
+    const kb = keyboard(prompt)
+    kb.keys("yityat")
+    expect(kb.writes).toEqual(["one two", "界\tone two"])
+    dispose()
+  })
+})
+
+test("message jumps can target a user turn and skip adjacent assistant parts", () => {
+  createRoot((dispose) => {
+    const views = ["user", "text", "tool", "user"].map((kind, i) => {
+      const view = fixture({ text: `row${i}` })
+      const id = `part${i}`
+      const child = view.scroll.getChildren()[0]!
+      Object.assign(child, { id, y: i })
+      Object.assign(view.target, {
+        id,
+        kind,
+        role: kind === "user" ? "user" : "assistant",
+        messageID: i === 2 ? "1" : String(i),
+      })
+      return { ...view, child }
+    })
+    const scroll = Object.assign(views[0]!.scroll, { getChildren: () => views.map((v) => v.child) })
+    const { prompt } = createCopyMode({
+      scroll: () => scroll,
+      targets: () => views.map((v) => v.target),
+      session: () => "session",
+      toBottom() {},
+      write: async () => {},
+    })
+    prompt.enter()
+    prompt.jump("top")
+    const kb = keyboard(prompt)
+    kb.keys("]myim]uyiw[tyiw")
+    expect(kb.writes).toEqual(["row1\nrow2", "row3", "row2"])
+    dispose()
+  })
+})
+
+test("visual objects survive escape and gv; incomplete and failed yanks leave copy active", () => {
+  createRoot((dispose) => {
+    const prompt = transcript("call(界\nsecond)")
+    const kb = keyboard(prompt)
+    kb.keys("yi\x1byt!vi(")
+    expect(prompt.selection()?.text).toBe("界\nsecond")
+    kb.keys("\x1b")
+    expect(prompt.isVisual()).toBe(false)
+    kb.keys("gvy")
+    expect(kb.writes).toEqual(["界\nsecond"])
+    dispose()
+  })
+})
+
+test("selects search matches, paragraphs and fenced code", () => {
+  createRoot((dispose) => {
+    const prompt = transcript("alpha\nbeta\n\n```ts\nlet value = 2\n```")
+    const kb = keyboard(prompt)
+    kb.keys("yip]cyic")
+    prompt.searchStart("forward")
+    prompt.searchAppend("value")
+    prompt.searchSubmit()
+    kb.keys("gn")
+    expect(prompt.selection()?.text).toBe("value")
+    kb.keys("y")
+    expect(kb.writes).toEqual(["alpha\nbeta", "let value = 2", "value"])
+    dispose()
+  })
+})
+
+test("wrapped word objects ignore display boundaries and keep graphemes intact", () => {
+  createRoot((dispose) => {
+    const view = fixture({ text: "界 alphabeta tail", lines: [0, 0], starts: [0, 8], widths: [8, 9] })
+    const { prompt } = createCopyMode({
+      scroll: () => view.scroll,
+      targets: () => [view.target],
+      session: () => "session",
+      toBottom() {},
+      write: async () => {},
+    })
+    prompt.enter()
+    prompt.jump("top")
+    const kb = keyboard(prompt)
+    kb.keys("yl")
+    prompt.move("down")
+    kb.keys("yiw")
+    expect(kb.writes).toEqual(["界", "alphabeta"])
+    dispose()
+  })
+})
 
 function fixture(input: { text: string; lines?: number[]; starts?: number[]; widths?: number[] }) {
   const sources = input.lines ?? input.text.split("\n").map((_, index) => index)

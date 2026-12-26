@@ -134,6 +134,7 @@ export function usePromptVim(opts: {
   }
 
   async function setVimRegister(register: VimRegister) {
+    if (vimState.writeNamed(register)) return
     if (!useSystemClipboardRegister()) {
       vimState.setRegister(register)
       return
@@ -167,7 +168,7 @@ export function usePromptVim(opts: {
     sequence?: string
     raw?: string
   }) {
-    if (!useSystemClipboardRegister() || !vimEnabled()) return false
+    if (!useSystemClipboardRegister() || !vimEnabled() || vimState.selectedRegister()) return false
     if (event.ctrl || event.meta || event.super) return false
     if (vimState.isInsert() || vimState.isReplace()) return false
     if (["r", "vr", "f", "F", "t", "T"].includes(vimState.pending())) return false

@@ -3365,6 +3365,41 @@ describe("vim motion handler", () => {
     expect(ctx.state.register()).toEqual({ text: "world ", linewise: false })
   })
 
+  test("named yanks and puts leave the clipboard register alone", () => {
+    const ctx = createHandler("alpha beta")
+    ctx.state.setRegister({ text: "clipboard", linewise: false })
+    for (const key of '"ayiw') ctx.handler.handleKey(createEvent(key).event)
+    expect(ctx.state.register()?.text).toBe("clipboard")
+    ctx.textarea.cursorOffset = 9
+    for (const key of '"ap') ctx.handler.handleKey(createEvent(key).event)
+    expect(ctx.textarea.plainText).toBe("alpha betaalpha")
+    ctx.handler.handleKey(createEvent("p").event)
+    expect(ctx.textarea.plainText).toBe("alpha betaalphaclipboard")
+  })
+
+  test("uppercase appends without overwriting a second register", () => {
+    const ctx = createHandler("one two")
+    for (const key of '"ayiw') ctx.handler.handleKey(createEvent(key).event)
+    ctx.textarea.cursorOffset = 4
+    for (const key of '"byiw"Ayiw') ctx.handler.handleKey(createEvent(key).event)
+    ctx.textarea.cursorOffset = 6
+    for (const key of '"ap"bp') ctx.handler.handleKey(createEvent(key).event)
+    expect(ctx.textarea.plainText).toBe("one twoonetwotwo")
+  })
+
+  test("a cancelled register prefix does not capture the next yank", () => {
+    const ctx = createHandler("alpha beta")
+    for (const key of ['"', "a", "escape", "y", "i", "w"]) ctx.handler.handleKey(createEvent(key).event)
+    expect(ctx.state.register()?.text).toBe("alpha")
+  })
+
+  test("named copy yanks can be put back in the prompt", () => {
+    const ctx = createHandler("x", { mode: "copy", copy: { isVisual: true, text: "result" } })
+    for (const key of '"by"bp') ctx.handler.handleKey(createEvent(key).event)
+    expect(ctx.textarea.plainText).toBe("xresult")
+    expect(ctx.state.register()).toBeNull()
+  })
+
   test("yiw yanks inner word", () => {
     const ctx = createHandler("hello world test")
     ctx.textarea.cursorOffset = 8

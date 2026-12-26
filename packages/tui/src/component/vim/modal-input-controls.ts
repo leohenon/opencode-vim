@@ -77,6 +77,7 @@ export function createModalInputControls(input: {
         return escapeSequence.handleKey(event)
       }
 
+      if (motions.pending()) return motions.handleKey(mappedEvent)
       if (key === "escape") return false
       if (key === "i" || key === "a" || key === "/") {
         pending = ""

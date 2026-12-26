@@ -551,7 +551,9 @@ export function wordEnd(text: string, offset: number, big: boolean) {
   return wordRunEnd(text, pos, big)
 }
 
-export function wordTextObjectOperation(textarea: TextareaRenderable, around: boolean, big = false): VimOperatorResult {
+type TextPosition = Pick<TextareaRenderable, "plainText" | "cursorOffset">
+
+export function wordTextObjectOperation(textarea: TextPosition, around: boolean, big = false): VimOperatorResult {
   const text = textarea.plainText
   if (!text.length) return { span: null, register: null }
 
@@ -612,7 +614,7 @@ function wordTextObjectAroundBlankSpan(text: string, blank: VimSpan, big: boolea
 }
 
 export function bracketTextObjectOperation(
-  textarea: TextareaRenderable,
+  textarea: TextPosition,
   around: boolean,
   bracket: string,
   operation: VimOperator,
@@ -698,7 +700,7 @@ function bracketTextObjectClose(text: string, start: number, end: number, open: 
 }
 
 export function quoteTextObjectOperation(
-  textarea: TextareaRenderable,
+  textarea: TextPosition,
   around: boolean,
   quote: string,
 ): VimOperatorResult {

@@ -31,6 +31,7 @@ async function mountPrompt(input: {
   }
   cursor?: Config.Info["cursor"]
   service?: Config.Interface
+  onCancel?: () => void
   onConfirm: (value: string) => void
 }) {
   const state = path.join(input.root, "state")
@@ -65,7 +66,7 @@ async function mountPrompt(input: {
     function Prompt() {
       config = Config.useConfig()
       onCleanup(Keymap.use().mode.push("modal"))
-      return <DialogPrompt title="Rename Session" value="draft" onConfirm={input.onConfirm} />
+      return <DialogPrompt title="Rename Session" value="draft" onConfirm={input.onConfirm} onCancel={input.onCancel} />
     }
 
     return (
@@ -152,6 +153,30 @@ test("dialog prompt submit wins when return is also input newline", async () => 
 
     expect(confirmed).toEqual(["draft"])
     expect(textarea.plainText).toBe("draft")
+  } finally {
+    await prompt.cleanup()
+  }
+})
+
+test("escape cancels a pending change before going back from a dialog prompt", async () => {
+  await using tmp = await tmpdir()
+  let backs = 0
+  const prompt = await mountPrompt({
+    root: tmp.path,
+    keybinds: {},
+    config: { vim: true, vim_modal_input: true },
+    onConfirm() {},
+    onCancel: () => backs++,
+  })
+  try {
+    await wait(() => prompt.app.renderer.currentFocusedEditor instanceof TextareaRenderable)
+    const keys = prompt.app.mockInput
+    keys.pressEscape()
+    keys.pressKey("c")
+    keys.pressEscape()
+    expect(backs).toBe(0)
+    keys.pressEscape()
+    expect(backs).toBe(1)
   } finally {
     await prompt.cleanup()
   }

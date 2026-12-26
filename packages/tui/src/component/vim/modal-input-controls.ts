@@ -48,9 +48,11 @@ export function createModalInputControls(input: {
     setText: input.setText,
     enterInsert: () => input.setMode("insert"),
     focus: input.focus,
+    langmap: input.langmap,
   })
 
   return {
+    operatorPending: motions.pending,
     clearPending() {
       pending = ""
       motions.clearPending()
@@ -77,7 +79,7 @@ export function createModalInputControls(input: {
         return escapeSequence.handleKey(event)
       }
 
-      if (motions.pending()) return motions.handleKey(mappedEvent)
+      if (motions.pending()) return motions.handleKey(event)
       if (key === "escape") return false
       if (key === "i" || key === "a" || key === "/") {
         pending = ""
@@ -88,7 +90,7 @@ export function createModalInputControls(input: {
         mappedEvent.preventDefault()
         return true
       }
-      if (motions.handleKey(mappedEvent)) {
+      if (motions.handleKey(event)) {
         pending = ""
         return true
       }

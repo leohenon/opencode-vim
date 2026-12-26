@@ -35,7 +35,7 @@ export function createSingleLineVimMotions(input: {
         pending = ""
         return false
       }
-      const mappedEvent = singleLineVimLangmappedEvent(event, input.langmap)
+      const mappedEvent = /^[cd][ftFT]$/.test(pending) ? event : singleLineVimLangmappedEvent(event, input.langmap)
       const key = singleLineVimKeyName(mappedEvent)
       if (pending.length === 1 && (key === "s" || key === "S")) pending = ""
       if (pending) {
@@ -49,7 +49,7 @@ export function createSingleLineVimMotions(input: {
         if (key !== "escape" && !isSingleLineVimPrintableKey(key)) return false
         const text = input.text()
         const span = operatorSpan(text, input.cursor(), operator, key === "space" ? " " : key)
-        if (span) {
+        if (span && (span.end > span.start || (operator === "c" && key === "c") || operator === "ci")) {
           const next = text.slice(0, span.start) + text.slice(span.end)
           input.setText(next)
           const change = operator[0] === "c"

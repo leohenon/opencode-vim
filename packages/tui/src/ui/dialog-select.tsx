@@ -236,6 +236,12 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
     langmap: () => config.vim_langmap,
     vimEscapeSequence: () => config.vim_escape_sequence,
   })
+  onCleanup(
+    keymap.intercept("key", ({ event, consume }) => {
+      if (event.name !== "escape" || !modalInput.operatorPending() || !input?.focused) return
+      if (modalInput.handleKey(event)) consume()
+    }),
+  )
   const filterCursorStyle = createMemo(() =>
     modalInputEnabled() ? vimCursorStyle(store.inputMode, vimCursor()) : cursorStyle(),
   )

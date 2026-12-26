@@ -69,6 +69,26 @@ function createControls(input?: {
 }
 
 describe("modal input controls", () => {
+  test.each(["c0", "cb", "cTa"])("%s leaves normal mode intact when the range is empty", (keys) => {
+    const state = createControls({ text: "abc", cursor: keys === "cTa" ? 1 : 0 })
+    for (const name of keys) state.controls.handleKey(key(name))
+    expect(state.mode()).toBe("normal")
+    expect(state.text()).toBe("abc")
+  })
+
+  test("changing an empty bracket object still starts insertion", () => {
+    const state = createControls({ text: "()" })
+    for (const name of "ci(") state.controls.handleKey(key(name))
+    expect(state.mode()).toBe("insert")
+    expect(state.cursor()).toBe(1)
+  })
+
+  test("langmap applies to the operator and motion but not the literal target", () => {
+    const state = createControls({ text: "aжblZ", langmap: { д: "d", ф: "f", ж: "l" } })
+    for (const name of "дфж") state.controls.handleKey(key(name))
+    expect(state.text()).toBe("blZ")
+  })
+
   test.each([
     ["diw", "one  three", "normal"],
     ["ciw", "one  three", "insert"],
